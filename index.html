@@ -1,0 +1,624 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🎮 Borderlands 3 Quest Tracker</title>
+    <style>
+        :root {
+            --bg-color: #1a1a1a;
+            --text-color: #f0f0f0;
+            --control-bg: #2a2a2a;
+            --table-bg: #1a1a1a;
+            --table-hover: #2a2a2a;
+            --border-color: #444;
+            --button-bg: #007bff;
+            --button-hover: #0056b3;
+            --edit-btn-bg: #28a745;
+            --completed-color: #666;
+        }
+        body { 
+            font-family: Arial, sans-serif; 
+            max-width: 1200px; 
+            margin: 0 auto; 
+            padding: 20px; 
+            background-color: var(--bg-color); 
+            color: var(--text-color);
+        }
+        h1 { text-align: center; color: var(--text-color); }
+        .controls { display: flex; flex-wrap: wrap; justify-content: space-around; margin-bottom: 20px; }
+        .control-group { margin: 10px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; color: var(--text-color); }
+        select, input { padding: 5px; width: 150px; background: var(--control-bg); color: var(--text-color); border: 1px solid var(--border-color); }
+        button { padding: 10px 15px; background: var(--button-bg); color: white; border: none; border-radius: 5px; cursor: pointer; }
+        button:hover { background: var(--button-hover); }
+        #fileInput, #githubUrlInput { display: none; }
+        .stats { display: flex; justify-content: space-around; margin: 20px 0; }
+        .stat { text-align: center; }
+        .stat h3 { margin: 0; color: var(--button-bg); }
+        .stat p { margin: 5px 0; font-size: 24px; font-weight: bold; color: var(--text-color); }
+        table { width: 100%; border-collapse: collapse; background: var(--table-bg); color: var(--text-color); }
+        th, td { padding: 10px; text-align: left; border-bottom: 1px solid var(--border-color); }
+        th { background: var(--button-bg); color: white; }
+        tr:hover { background: var(--table-hover); }
+        .edit-btn { background: var(--edit-btn-bg); padding: 5px 10px; font-size: 12px; }
+        .completed { text-decoration: line-through; color: var(--completed-color); }
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); }
+        .modal-content { background: var(--control-bg); margin: 15% auto; padding: 20px; border-radius: 5px; width: 80%; max-width: 500px; color: var(--text-color); }
+        .close { color: #aaa; float: right; font-size: 28px; font-weight: bold; cursor: pointer; }
+        .form-group { margin-bottom: 15px; }
+        input[type="text"], select, textarea { width: 100%; padding: 8px; background: var(--bg-color); color: var(--text-color); border: 1px solid var(--border-color); }
+        textarea { resize: vertical; }
+        @media (max-width: 768px) { 
+            .controls { flex-direction: column; } 
+            .stats { flex-direction: column; } 
+            table { font-size: 14px; } 
+        }
+    </style>
+</head>
+<body>
+    <h1>🎮 Borderlands 3 Quest Tracker</h1>
+    <p>Track your progress towards the completionist trophy</p>
+
+    <div class="controls">
+        <div class="control-group">
+            <label for="planetFilter">Planet:</label>
+            <select id="planetFilter"><option>All Planets</option></select>
+        </div>
+        <div class="control-group">
+            <label for="zoneFilter">Zone:</label>
+            <select id="zoneFilter"><option>All Zones</option></select>
+        </div>
+        <div class="control-group">
+            <label for="levelFilter">Level:</label>
+            <select id="levelFilter"><option>All Levels</option></select>
+        </div>
+        <div class="control-group">
+            <label for="repeatableFilter">Repeatable:</label>
+            <select id="repeatableFilter">
+                <option>All</option>
+                <option>Repeatable</option>
+                <option>One-time</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label for="statusFilter">Status:</label>
+            <select id="statusFilter">
+                <option>All</option>
+                <option>Completed</option>
+                <option>Incomplete</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <input type="text" id="searchInput" placeholder="Search...">
+        </div>
+        <div class="control-group">
+            <label for="githubUrl">GitHub CSV URL:</label>
+            <input type="text" id="githubUrl" placeholder="https://raw.githubusercontent.com/user/repo/main/quests.csv" value="https://google.com">
+            <button onclick="loadFromGitHub()">🔗 Load from URL</button>
+        </div>
+        <div class="control-group">
+            <button onclick="loadCSVFromFile()">📁 Load Local CSV</button>
+            <input type="file" id="fileInput" accept=".csv" onchange="loadCSV(event)">
+        </div>
+        <div class="control-group">
+            <button onclick="addQuest()">➕ Add Quest</button>
+        </div>
+        <div class="control-group">
+            <button onclick="copyShareableLink()">🔗 Copy Shareable Link</button>
+        </div>
+        <div class="control-group">
+            <button onclick="exportDB()">💿 Download DB</button>
+            <button onclick="exportBackup()">💾 Export Backup</button>
+            <button onclick="exportCSV()">📄 Export CSV</button>
+            <button onclick="importBackup()">📥 Import Backup</button>
+            <button onclick="resetAll()">🔄 Reset All</button>
+        </div>
+    </div>
+
+    <div id="loadMessage">Loading quests from default URL... 🚀</div>
+
+    <div class="stats">
+        <div class="stat">
+            <h3>Total Quests</h3>
+            <p id="totalQuests">0</p>
+        </div>
+        <div class="stat">
+            <h3>Completed</h3>
+            <p id="completedQuests">0</p>
+        </div>
+        <div class="stat">
+            <h3>Repeatable</h3>
+            <p id="repeatableQuests">0</p>
+        </div>
+        <div class="stat">
+            <h3>Remaining</h3>
+            <p id="remainingQuests">0</p>
+        </div>
+    </div>
+
+    <table id="questsTable" style="display: none;">
+        <thead>
+            <tr>
+                <th>Mission</th>
+                <th>Planet</th>
+                <th>Zone</th>
+                <th>Level</th>
+                <th>Status</th>
+                <th>Repeatable</th>
+                <th>Notes</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="questsBody"></tbody>
+    </table>
+
+    <!-- Edit Modal -->
+    <div id="editModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal()">&times;</span>
+            <h2 id="modalTitle">Edit Quest</h2>
+            <form id="editForm">
+                <div class="form-group">
+                    <label>Mission Name:</label>
+                    <input type="text" id="editMission" required>
+                </div>
+                <div class="form-group">
+                    <label>Planet:</label>
+                    <input type="text" id="editPlanet" required>
+                </div>
+                <div class="form-group">
+                    <label>Zone:</label>
+                    <input type="text" id="editZone" required>
+                </div>
+                <div class="form-group">
+                    <label>Level:</label>
+                    <input type="text" id="editLevel" required>
+                </div>
+                <div class="form-group">
+                    <label>Status:</label>
+                    <select id="editStatus">
+                        <option>Incomplete</option>
+                        <option>Completed</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Repeatable:</label>
+                    <select id="editRepeatable">
+                        <option>No</option>
+                        <option>Yes</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Notes:</label>
+                    <textarea id="editNotes" rows="3"></textarea>
+                </div>
+                <button type="button" onclick="deleteQuest()">Delete</button>
+                <button type="button" onclick="saveEdit()">Save</button>
+                <button type="button" onclick="closeModal()">Cancel</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        let quests = [];
+        let editingIndex = -1;
+        const PROGRESS_COOKIE = 'bl3_quest_progress';
+        const DEFAULT_GITHUB_URL = 'https://google.com'; // Replace with actual GitHub raw URL: e.g., 'https://raw.githubusercontent.com/yourusername/yourrepo/main/quests.csv'
+
+        // Cookie functions
+        function setCookie(name, value, days = 365) {
+            const expires = new Date(Date.now() + days * 864e5).toUTCString();
+            document.cookie = `${name}=${encodeURIComponent(JSON.stringify(value))}; expires=${expires}; path=/`;
+        }
+
+        function getCookie(name) {
+            const value = `; ${document.cookie}`;
+            const parts = value.split(`; ${name}=`);
+            if (parts.length === 2) return JSON.parse(decodeURIComponent(parts.pop().split(';').shift()));
+            return null;
+        }
+
+        // Load quests from GitHub URL
+        async function loadFromGitHub(url = document.getElementById('githubUrl').value || DEFAULT_GITHUB_URL) {
+            try {
+                document.getElementById('loadMessage').innerText = 'Loading from GitHub URL...';
+                const response = await fetch(url);
+                if (!response.ok) throw new Error('URL not found');
+                const csv = await response.text();
+                parseCSV(csv);
+                applyProgress();
+                saveProgress();
+                renderTable();
+                updateFilters();
+                updateStats();
+                document.getElementById('loadMessage').innerText = `${quests.length} quests loaded from GitHub!`;
+            } catch (error) {
+                document.getElementById('loadMessage').innerText = `Failed to load from ${url}. Using fallback.`;
+                console.error(error);
+                loadFallback();
+            }
+        }
+
+        // Fallback load (local CSV or manual)
+        function loadFallback() {
+            fetch('quests.csv')
+                .then(response => response.ok ? response.text() : null)
+                .then(csv => {
+                    if (csv) {
+                        parseCSV(csv);
+                    } else {
+                        document.getElementById('loadMessage').innerText = 'Default CSV not found. Please load manually.';
+                        return;
+                    }
+                    applyProgress();
+                    saveProgress();
+                    renderTable();
+                    updateFilters();
+                    updateStats();
+                });
+        }
+
+        // Parse CSV and set base quests
+        function parseCSV(csv) {
+            const lines = csv.split('\n').filter(line => line.trim());
+            const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, ''));
+            quests = lines.slice(1).map((line, index) => {
+                const values = line.split(',').map(v => v.trim().replace(/"/g, ''));
+                let obj = { id: index }; // Add ID
+                headers.forEach((header, i) => {
+                    obj[header] = values[i] || '';
+                });
+                if (!obj.Status) obj.Status = 'Incomplete';
+                return obj;
+            });
+        }
+
+        // Load progress from cookie
+        function loadProgress() {
+            const saved = getCookie(PROGRESS_COOKIE);
+            if (saved) {
+                Object.assign(quests, saved); // Overlay progress on base quests
+            }
+        }
+
+        // Apply progress (call after parsing base)
+        function applyProgress() {
+            loadProgress();
+        }
+
+        // Save progress to cookie
+        function saveProgress() {
+            setCookie(PROGRESS_COOKIE, quests);
+        }
+
+        // Auto-load on init
+        window.onload = async function() {
+            await loadFromGitHub(); // Try default GitHub URL first
+            setupFilters();
+            loadFromURL(); // Check URL param for shared progress
+        };
+
+        function loadCSV(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    parseCSV(e.target.result);
+                    applyProgress();
+                    saveProgress();
+                    renderTable();
+                    updateFilters();
+                    updateStats();
+                    document.getElementById('loadMessage').innerText = `${quests.length} quests loaded!`;
+                };
+                reader.readAsText(file);
+            }
+        }
+
+        function loadCSVFromFile() {
+            document.getElementById('fileInput').click();
+        }
+
+        function exportDB() {
+            const dbContent = JSON.stringify(quests, null, 2); // Pretty print JSON
+            downloadFile('quests.db.json', dbContent);
+        }
+
+        function renderTable(filteredQuests = quests) {
+            const tbody = document.getElementById('questsBody');
+            tbody.innerHTML = '';
+            filteredQuests.forEach((quest) => {
+                const row = tbody.insertRow();
+                row.className = quest.Status === 'Completed' ? 'completed' : '';
+                row.innerHTML = `
+                    <td>${escapeHtml(quest.mission || quest.Mission)}</td>
+                    <td>${escapeHtml(quest.Planet)}</td>
+                    <td>${escapeHtml(quest.Zone)}</td>
+                    <td>${escapeHtml(quest.Level)}</td>
+                    <td>
+                        <input type="checkbox" ${quest.Status === 'Completed' ? 'checked' : ''} onchange="toggleStatus(${quest.id}, this.checked)">
+                        ${quest.Status}
+                    </td>
+                    <td>${escapeHtml(quest.Repeatable)}</td>
+                    <td>${escapeHtml(quest.Notes)}</td>
+                    <td><button class="edit-btn" onclick="editQuest(${quest.id})">Edit</button></td>
+                `;
+            });
+            document.getElementById('questsTable').style.display = filteredQuests.length > 0 ? 'table' : 'none';
+            document.getElementById('loadMessage').style.display = quests.length === 0 ? 'block' : 'none';
+        }
+
+        function toggleStatus(id, checked) {
+            const quest = quests.find(q => q.id === id);
+            if (quest) {
+                quest.Status = checked ? 'Completed' : 'Incomplete';
+                saveProgress();
+                renderTable();
+                updateStats();
+            }
+        }
+
+        function editQuest(id) {
+            editingIndex = id;
+            const quest = quests.find(q => q.id === id);
+            if (!quest) return;
+            document.getElementById('editMission').value = quest.mission || quest.Mission || '';
+            document.getElementById('editPlanet').value = quest.Planet || '';
+            document.getElementById('editZone').value = quest.Zone || '';
+            document.getElementById('editLevel').value = quest.Level || '';
+            document.getElementById('editStatus').value = quest.Status || 'Incomplete';
+            document.getElementById('editRepeatable').value = quest.Repeatable || 'No';
+            document.getElementById('editNotes').value = quest.Notes || '';
+            document.getElementById('modalTitle').innerText = 'Edit Quest';
+            document.getElementById('editModal').style.display = 'block';
+        }
+
+        function saveEdit() {
+            const newQuestData = {
+                mission: document.getElementById('editMission').value,
+                Mission: document.getElementById('editMission').value,
+                Planet: document.getElementById('editPlanet').value,
+                Zone: document.getElementById('editZone').value,
+                Level: document.getElementById('editLevel').value,
+                Status: document.getElementById('editStatus').value,
+                Repeatable: document.getElementById('editRepeatable').value,
+                Notes: document.getElementById('editNotes').value
+            };
+            if (!newQuestData.mission.trim()) return alert('Mission name required');
+            if (editingIndex === -1) {
+                // Add new
+                newQuestData.id = quests.length;
+                quests.push(newQuestData);
+            } else {
+                // Update
+                const quest = quests.find(q => q.id === editingIndex);
+                Object.assign(quest, newQuestData);
+            }
+            saveProgress();
+            renderTable();
+            updateFilters();
+            updateStats();
+            closeModal();
+        }
+
+        function deleteQuest() {
+            if (editingIndex === -1 || !confirm('Delete this quest?')) return;
+            quests = quests.filter(q => q.id !== editingIndex);
+            // Re-index IDs
+            quests.forEach((q, i) => q.id = i);
+            saveProgress();
+            renderTable();
+            updateStats();
+            closeModal();
+        }
+
+        function closeModal() {
+            document.getElementById('editModal').style.display = 'none';
+            editingIndex = -1;
+        }
+
+        function addQuest() {
+            editingIndex = -1;
+            document.getElementById('editMission').value = '';
+            document.getElementById('editPlanet').value = '';
+            document.getElementById('editZone').value = '';
+            document.getElementById('editLevel').value = '';
+            document.getElementById('editStatus').value = 'Incomplete';
+            document.getElementById('editRepeatable').value = 'No';
+            document.getElementById('editNotes').value = '';
+            document.getElementById('modalTitle').innerText = 'Add Quest';
+            document.getElementById('editModal').style.display = 'block';
+        }
+
+        function setupFilters() {
+            const filters = ['planetFilter', 'zoneFilter', 'levelFilter', 'repeatableFilter', 'statusFilter'];
+            filters.forEach(id => {
+                document.getElementById(id).addEventListener('change', applyFilters);
+            });
+            document.getElementById('searchInput').addEventListener('input', applyFilters);
+        }
+
+        function updateFilters() {
+            const planets = [...new Set(quests.map(q => q.Planet))].sort();
+            const planetSelect = document.getElementById('planetFilter');
+            planetSelect.innerHTML = '<option>All Planets</option>' + planets.map(p => `<option>${escapeHtml(p)}</option>`).join('');
+
+            const zones = [...new Set(quests.map(q => q.Zone))].sort();
+            const zoneSelect = document.getElementById('zoneFilter');
+            zoneSelect.innerHTML = '<option>All Zones</option>' + zones.map(z => `<option>${escapeHtml(z)}</option>`).join('');
+
+            const levels = [...new Set(quests.map(q => q.Level))].sort((a,b) => {
+                const aNum = parseFloat(a) === a ? parseFloat(a) : Infinity;
+                const bNum = parseFloat(b) === b ? parseFloat(b) : Infinity;
+                return aNum - bNum;
+            });
+            const levelSelect = document.getElementById('levelFilter');
+            levelSelect.innerHTML = '<option>All Levels</option>' + levels.map(l => `<option>${escapeHtml(l)}</option>`).join('');
+        }
+
+        function applyFilters() {
+            const planet = document.getElementById('planetFilter').value !== 'All Planets' ? document.getElementById('planetFilter').value : null;
+            const zone = document.getElementById('zoneFilter').value !== 'All Zones' ? document.getElementById('zoneFilter').value : null;
+            const level = document.getElementById('levelFilter').value !== 'All Levels' ? document.getElementById('levelFilter').value : null;
+            const repeatable = document.getElementById('repeatableFilter').value;
+            const status = document.getElementById('statusFilter').value;
+            const search = document.getElementById('searchInput').value.toLowerCase();
+
+            let filtered = quests.filter(q => {
+                return (!planet || q.Planet === planet) &&
+                       (!zone || q.Zone === zone) &&
+                       (!level || q.Level === level) &&
+                       (repeatable === 'All' || (repeatable === 'Repeatable' ? q.Repeatable === 'Yes' : q.Repeatable === 'No')) &&
+                       (status === 'All' || q.Status === status) &&
+                       (q.mission || q.Mission || '').toLowerCase().includes(search);
+            });
+            renderTable(filtered);
+            updateStats(filtered);
+        }
+
+        function updateStats(filtered = quests) {
+            const total = filtered.length;
+            const completed = filtered.filter(q => q.Status === 'Completed').length;
+            const repeatable = filtered.filter(q => q.Repeatable === 'Yes').length;
+            const remaining = total - completed;
+
+            document.getElementById('totalQuests').innerText = total;
+            document.getElementById('completedQuests').innerText = completed;
+            document.getElementById('repeatableQuests').innerText = repeatable;
+            document.getElementById('remainingQuests').innerText = remaining;
+        }
+
+        async function resetAll() {
+            if (confirm('Reset all progress? This cannot be undone.')) {
+                setCookie(PROGRESS_COOKIE, null, -1); // Expire cookie
+                quests = [];
+                renderTable();
+                updateFilters();
+                updateStats();
+                document.getElementById('loadMessage').innerText = 'Progress reset. Reload page to fetch base quests.';
+            }
+        }
+
+        function exportCSV() {
+            const headers = ['mission', 'Planet', 'Zone', 'Level', 'Status', 'Repeatable', 'Notes'];
+            const csv = [headers.join(',')].concat(quests.map(q => [
+                q.mission || q.Mission || '',
+                q.Planet || '',
+                q.Level || '',
+                q.Status || 'Incomplete',
+                q.Repeatable || 'No',
+                q.Notes || ''
+            ].map(v => `"${v.replace(/"/g, '""')}"`).join(','))).join('\n');
+            downloadFile('quests_backup.csv', csv);
+        }
+
+        function exportBackup() {
+            const backup = btoa(JSON.stringify(quests));
+            downloadFile('quests_backup.json.b64', backup);
+        }
+
+        function importBackup() {
+            const input = prompt('Paste your backup data (base64 JSON):');
+            if (input) {
+                try {
+                    const data = JSON.parse(atob(input));
+                    quests = data;
+                    saveProgress();
+                    renderTable();
+                    updateFilters();
+                    updateStats();
+                } catch (e) {
+                    alert('Invalid backup data');
+                }
+            }
+        }
+
+        function copyShareableLink() {
+            const shareData = btoa(JSON.stringify(quests));
+            const url = `${window.location.origin}${window.location.pathname}?progress=${encodeURIComponent(shareData)}`;
+            navigator.clipboard.writeText(url).then(() => {
+                alert('Shareable link copied! It includes your current progress.');
+            }).catch(err => {
+                console.error('Failed to copy: ', err);
+                prompt('Copy this URL:', url);
+            });
+        }
+
+        // Load from URL param (progress)
+        function loadFromURL() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const progressData = urlParams.get('progress');
+            if (progressData && quests.length > 0) { // Only if base loaded
+                try {
+                    const data = JSON.parse(atob(decodeURIComponent(progressData)));
+                    quests = data; // Replace with shared progress
+                    saveProgress();
+                    renderTable();
+                    updateStats();
+                    alert('Loaded shared progress from URL!');
+                } catch (e) {
+                    console.error('Invalid URL progress data:', e);
+                }
+            }
+        }
+
+        function downloadFile(filename, content) {
+            const blob = new Blob([content], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
